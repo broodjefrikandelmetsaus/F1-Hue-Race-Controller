@@ -192,6 +192,7 @@ async function loadHueDevices() {
     const lights = await fetchHueResource("light");
     state.hueLights = lights;
     renderSafetyCarPicker();
+    renderEffectSettings();
     if (!lights.length) {
       list.innerHTML = '<div class="device-empty">De Bridge reageert, maar er zijn geen lampen gevonden.</div>';
     } else {
@@ -862,49 +863,27 @@ function showWinnerPreview(event){
   state.hueEffectPromise=playWinnerCelebrations(winners);
 }
 function renderEffectSettings(){
-  const root=$("effectList");
-  if(!root)return;
-  const items=[
-    ["GREEN","Groene vlag","3× groen knipperen"],
-    ["YELLOW","Gele vlag","3× geel knipperen"],
-    ["RED","Rode vlag","3× rood knipperen"],
-    ["GREEN_YELLOW","Groen / geel","Afwisselend 3×"],
-    ["CHEQUERED","Finishvlag","Geblokt zwart / wit"],
-    ["BLUE","Blauwe vlag","Blauw pulse-effect"]
-  ];
+  const root=$("effectList");if(!root)return;
+  const items=[["GREEN","Groene vlag","3× groen knipperen"],["YELLOW","Gele vlag","3× geel knipperen"],["RED","Rode vlag","3× rood knipperen"],["GREEN_YELLOW","Groen / geel","Afwisselend 3×"],["CHEQUERED","Finishvlag","Geblokt zwart / wit"],["BLUE","Blauwe vlag","Blauw pulse-effect"]];
   const byKey=new Map(items.map(item=>[item[0],item]));
-  const order=[...state.effectOrder.filter(key=>byKey.has(key)),...items.map(item=>item[0]).filter(key=>!state.effectOrder.includes(key))];
-  state.effectOrder=order;
-  root.innerHTML=order.map((key,index)=>{
-    const [unused,label,desc]=byKey.get(key);
-    const setting=state.effects[key]||{enabled:true,colors:["#31dc86"]};
-    const colors=setting.colors||["#31dc86"];
-    const colorInputs=colors.map((color,colorIndex)=>'<label>Kleur '+(colorIndex+1)+'<input type="color" aria-label="'+label+' kleur '+(colorIndex+1)+'" data-effect-color="'+key+'" data-color-index="'+colorIndex+'" value="'+color+'"></label>').join("");
-    return '<details class="effect-accordion" data-effect-card="'+key+'"><summary><span class="effect-swatch '+key.toLowerCase()+'"></span><span class="effect-summary-copy"><b>'+label+'</b><small>'+desc+'</small></span><span class="effect-summary-state">'+(setting.enabled?"Aan":"Uit")+'</span><span class="effect-chevron">＋</span></summary>'+
-      '<div class="effect-detail"><div class="effect-detail-top"><label class="mini-switch"><input type="checkbox" data-effect-enabled="'+key+'" '+(setting.enabled?"checked":"")+'><span></span></label><span>Effect inschakelen</span><div class="effect-order"><button type="button" data-effect-up="'+index+'" aria-label="Effect omhoog" '+(index===0?'disabled':'')+'>↑</button><button type="button" data-effect-down="'+index+'" aria-label="Effect omlaag" '+(index===order.length-1?'disabled':'')+'>↓</button></div></div>'+
-      '<div class="effect-colors">'+colorInputs+'</div><button data-preview="'+key+'" class="button button-secondary effect-test-button" type="button">▶ Test dit effect</button></div></details>';
+  const order=[...state.effectOrder.filter(key=>byKey.has(key)),...items.map(item=>item[0]).filter(key=>!state.effectOrder.includes(key))];state.effectOrder=order;
+  root.innerHTML=order.map(key=>{
+    const [unused,label,desc]=byKey.get(key);const setting=state.effects[key]||{enabled:true,colors:["#31dc86"],lightOrder:[]};
+    if(!Array.isArray(setting.lightOrder))setting.lightOrder=[];
+    const selected=setting.lightOrder.length?setting.lightOrder:getTargetHueLightIds();
+    const available=state.hueLights||[];const chosen=selected.filter(id=>available.some(light=>light.id===id));
+    const lampRows=available.map(light=>{const checked=chosen.includes(light.id);const position=chosen.indexOf(light.id);
+      return '<div class="effect-lamp-row"><label><input type="checkbox" data-effect-light="'+key+'" data-light-id="'+escapeHtml(light.id)+'" '+(checked?"checked":"")+'><span class="device-bulb">●</span><span>'+escapeHtml(light.name)+'</span></label><div class="effect-order"><button type="button" data-lamp-up="'+key+'" data-light-id="'+escapeHtml(light.id)+'" '+(!checked||position<=0?"disabled":"")+'>↑</button><button type="button" data-lamp-down="'+key+'" data-light-id="'+escapeHtml(light.id)+'" '+(!checked||position<0||position===chosen.length-1?"disabled":"")+'>↓</button></div></div>';
+    }).join("");
+    const colorInputs=(setting.colors||["#31dc86"]).map((color,index)=>'<label>Kleur '+(index+1)+'<input type="color" data-effect-color="'+key+'" data-color-index="'+index+'" value="'+color+'"></label>').join("");
+    return '<details class="effect-accordion" data-effect-card="'+key+'"><summary><span class="effect-swatch '+key.toLowerCase()+'"></span><span class="effect-summary-copy"><b>'+label+'</b><small>'+desc+'</small></span><span class="effect-summary-state">'+(setting.enabled?"Aan":"Uit")+'</span><span class="effect-chevron">＋</span></summary><div class="effect-detail"><div class="effect-detail-top"><label class="mini-switch"><input type="checkbox" data-effect-enabled="'+key+'" '+(setting.enabled?"checked":"")+'><span></span></label><span>Effect inschakelen</span></div><div class="effect-colors">'+colorInputs+'</div><div class="effect-lamp-editor"><b>Volgorde van de lampen</b><small>Vink de lampen aan die bij dit effect horen en zet ze met ↑ en ↓ in jouw volgorde.</small>'+(available.length?lampRows:'<div class="device-empty">Laad eerst je Hue-lampen om ze hier te kiezen.</div>')+'</div><button data-preview="'+key+'" class="button button-secondary effect-test-button" type="button">▶ Test dit effect</button></div></details>';
   }).join("");
-  root.querySelectorAll("[data-effect-enabled]").forEach(input=>input.addEventListener("change",()=>{
-    const key=input.dataset.effectEnabled;
-    state.effects[key].enabled=input.checked;saveEffects();
-    const card=input.closest(".effect-accordion");const status=card?.querySelector(".effect-summary-state");if(status)status.textContent=input.checked?"Aan":"Uit";
-  }));
-  root.querySelectorAll("[data-effect-color]").forEach(input=>input.addEventListener("input",()=>{
-    const key=input.dataset.effectColor,index=Number(input.dataset.colorIndex);
-    state.effects[key].colors[index]=input.value;saveEffects();
-  }));
+  root.querySelectorAll("[data-effect-enabled]").forEach(input=>input.addEventListener("change",()=>{const key=input.dataset.effectEnabled;state.effects[key].enabled=input.checked;saveEffects();const status=input.closest(".effect-accordion")?.querySelector(".effect-summary-state");if(status)status.textContent=input.checked?"Aan":"Uit";}));
+  root.querySelectorAll("[data-effect-color]").forEach(input=>input.addEventListener("input",()=>{const key=input.dataset.effectColor,index=Number(input.dataset.colorIndex);state.effects[key].colors[index]=input.value;saveEffects();}));
+  root.querySelectorAll("[data-effect-light]").forEach(input=>input.addEventListener("change",()=>{const key=input.dataset.effectLight,id=input.dataset.lightId,setting=state.effects[key];if(!Array.isArray(setting.lightOrder))setting.lightOrder=[];if(input.checked){if(!setting.lightOrder.length)setting.lightOrder=getTargetHueLightIds();if(!setting.lightOrder.includes(id))setting.lightOrder.push(id);}else setting.lightOrder=setting.lightOrder.filter(item=>item!==id);saveEffects();renderEffectSettings();const card=root.querySelector('[data-effect-card="'+key+'"]');if(card)card.open=true;}));
+  root.querySelectorAll("[data-lamp-up],[data-lamp-down]").forEach(button=>button.addEventListener("click",()=>{const key=button.dataset.lampUp||button.dataset.lampDown,id=button.dataset.lightId,setting=state.effects[key];if(!Array.isArray(setting.lightOrder))setting.lightOrder=getTargetHueLightIds();if(!setting.lightOrder.length)setting.lightOrder=getTargetHueLightIds();const from=setting.lightOrder.indexOf(id),to=button.hasAttribute("data-lamp-up")?from-1:from+1;if(from<0||to<0||to>=setting.lightOrder.length)return;[setting.lightOrder[from],setting.lightOrder[to]]=[setting.lightOrder[to],setting.lightOrder[from]];saveEffects();renderEffectSettings();const card=root.querySelector('[data-effect-card="'+key+'"]');if(card)card.open=true;}));
   root.querySelectorAll("[data-preview]").forEach(button=>button.addEventListener("click",()=>showPreview(button.dataset.preview,"Handmatige effecttest",true,true)));
-  root.querySelectorAll("[data-effect-up],[data-effect-down]").forEach(button=>button.addEventListener("click",()=>{
-    const from=Number(button.dataset.effectUp ?? button.dataset.effectDown);
-    const to=button.hasAttribute("data-effect-up")?from-1:from+1;
-    if(to<0||to>=state.effectOrder.length)return;
-    [state.effectOrder[from],state.effectOrder[to]]=[state.effectOrder[to],state.effectOrder[from]];
-    localStorage.setItem("fh_effect_order",JSON.stringify(state.effectOrder));
-    renderEffectSettings();
-    const moved=root.querySelector('[data-effect-card="'+state.effectOrder[to]+'"]');if(moved)moved.open=true;
-  }));
 }
-
 function saveEffects(){localStorage.setItem("fh_effects",JSON.stringify(state.effects));localStorage.setItem("fh_effect_order",JSON.stringify(state.effectOrder));}
 function hexToHueXY(hex){
   const raw=hex.replace("#","");let rgb=[0,2,4].map(i=>parseInt(raw.slice(i,i+2),16)/255);
@@ -1227,20 +1206,26 @@ async function restoreHueOriginalStates() {
     state.hueRestoring = false;
   }
 }
-async function sendHueColors(colors, mode="pulse", returnToStandby=false){
+async function sendHueColors(colors, mode="pulse", returnToStandby=false, effectType=null){
   if (state.hueRestoring) return;
   const effectToken = ++state.hueEffectToken;
-  const ids = getTargetHueLightIds();
-  if(!ids.length){toast("Selecteer eerst één of meer Hue-kamers of lampen.");return;}
+  const configuredOrder=effectType&&Array.isArray(state.effects[effectType]?.lightOrder)?state.effects[effectType].lightOrder:[];
+  const validIds=new Set(state.hueLights.map(light=>light.id));
+  const ids=configuredOrder.length?configuredOrder.filter(id=>validIds.has(id)):getTargetHueLightIds();
+  if(!ids.length){toast("Kies eerst lampen voor dit effect of selecteer Hue-kamers/lampen.");return;}
   const pin = await getHuePin();
   if(!pin)return;
   try {
     await captureHueOriginalStates(ids, pin);
-    const sendAll = (color, brightness, on=true) => {
-      const payload = {lightIds:ids, on};
-      if (color) payload.color = hexToHueXY(color);
-      if (on && brightness != null) payload.brightness = brightness;
-      return postHueCommand(pin, payload);
+    const sendAll = async (color, brightness, on=true) => {
+      for(const id of ids){
+        if(effectToken!==state.hueEffectToken)return;
+        const payload={lightIds:[id],on};
+        if(color)payload.color=hexToHueXY(color);
+        if(on&&brightness!=null)payload.brightness=brightness;
+        await postHueCommand(pin,payload);
+        if(ids.length>1)await wait(110);
+      }
     };
     if(mode==="steady"){
       const lightColors = ids.map((id,index)=>({id, color:hexToHueXY(colors[index%colors.length])}));
@@ -1288,7 +1273,7 @@ function showPreview(type,caption,force=false,physical=false,returnToStandby=sta
   $("previewName").textContent=previewName;
   $("previewCaption").textContent=previewCaption;
   localStorage.setItem("fh_last_preview",JSON.stringify({name:previewName,palette,caption:previewCaption}));
-  if(physical || state.playing) state.hueEffectPromise = sendHueColors(palette,"pulse",returnToStandby);
+  if(physical || state.playing) state.hueEffectPromise = sendHueColors(palette,"pulse",returnToStandby,type);
 }
 function showStandbyPreview(physical=false){
   const color=getStandbyHex();
