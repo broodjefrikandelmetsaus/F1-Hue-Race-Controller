@@ -813,7 +813,7 @@ async function sendWinnerCelebration(colors,returnToStandby=true){
     ]);
     if(effectToken!==state.hueEffectToken)return false;
     if(returnToStandby&&state.standby){
-      await postHueCommand(pin,{lightIds:ids,lightColors:ids.map((id,index)=>({id,color:hexToHueXY(["#e10600","#00008b","#e10600","#00008b","#e10600"][index%5])})),on:true,brightness:65});
+      await applyStandbyToIds(pin,ids);
       $("playerMode").textContent=state.playing?"SYNCHRONISEERT":"STAND-BY";
     }
     if(returnToStandby)toast("Winnaarsfeest door "+ids.length+" Hue-lampen uitgevoerd · terug naar stand-by.");
