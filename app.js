@@ -7,6 +7,7 @@ const state = {
   events: [], drivers: new Map(), results: [], duration: 0,
   offset: Number(localStorage.getItem("fh_offset") || 0),
   standby: localStorage.getItem("fh_standby") !== "false",
+  standbySettings: JSON.parse(localStorage.getItem("fh_standby_settings") || "null") || {mode:"color",color:"#e10600",kelvin:2700,brightness:65},
   hueGroups: [], hueLights: [],
   excludedHueLights: new Set(JSON.parse(localStorage.getItem("fh_hue_excluded_lights") || "[]")),
   selectedHueLights: new Set(JSON.parse(localStorage.getItem("fh_hue_selected_lights") || "[]")),
@@ -926,6 +927,58 @@ async function postHueCommand(pin, payload) {
   }
   return data;
 }
+function kelvinToHex(kelvin){
+  const temp=Math.max(1000,Math.min(40000,Number(kelvin)||2700))/100;
+  let r,g,b;
+  if(temp<=66){r=255;g=99.4708025861*Math.log(temp)-161.1195681661;b=temp<=19?0:138.5177312231*Math.log(temp-10)-305.0447927307;}
+  else{r=329.698727446*Math.pow(temp-60,-0.1332047592);g=288.1221695283*Math.pow(temp-60,-0.0755148492);b=255;}
+  return "#"+[r,g,b].map(v=>Math.max(0,Math.min(255,Math.round(v))).toString(16).padStart(2,"0")).join("");
+}
+function getStandbyHex(){
+  return state.standbySettings.mode==="warm" ? kelvinToHex(state.standbySettings.kelvin) : state.standbySettings.color;
+}
+function saveStandbySettings(){
+  localStorage.setItem("fh_standby_settings",JSON.stringify(state.standbySettings));
+}
+function renderStandbySettings(){
+  const root=$("standbySettings");
+  if(!root)return;
+  const settings=state.standbySettings;
+  root.innerHTML=
+    '<div class="standby-mode-tabs"><button type="button" data-standby-mode="color" class="'+(settings.mode==="color"?"active":"")+'">Kleur</button><button type="button" data-standby-mode="warm" class="'+(settings.mode==="warm"?"active":"")+'">Warm white</button></div>'+
+    '<div class="standby-wheel-panel" '+(settings.mode!=="color"?'hidden':'')+'><label>Eigen stand-bykleur <input id="standbyColorWheel" type="color" value="'+settings.color+'"></label><div class="standby-wheel-preview" id="standbyColorPreview" style="--standby-swatch:'+settings.color+'"></div></div>'+
+    '<div class="standby-wheel-panel" '+(settings.mode!=="warm"?'hidden':'')+'><label>Warm white tint <input id="standbyWarmWheel" type="color" value="'+kelvinToHex(settings.kelvin)+'"></label><label>Warmte <b><span id="standbyKelvinValue">'+settings.kelvin+'</span> K</b><input id="standbyKelvin" type="range" min="2200" max="4000" step="100" value="'+settings.kelvin+'"></label><div class="standby-temp-presets"><button type="button" data-kelvin="2200">Extra warm</button><button type="button" data-kelvin="2700">Warm</button><button type="button" data-kelvin="3000">Zacht</button><button type="button" data-kelvin="4000">Neutraal</button></div><div class="standby-wheel-preview" id="standbyWarmPreview" style="--standby-swatch:'+kelvinToHex(settings.kelvin)+'"></div></div>'+
+    '<label class="standby-brightness">Helderheid <b><span id="standbyBrightnessValue">'+settings.brightness+'</span>%</b><input id="standbyBrightness" type="range" min="1" max="100" value="'+settings.brightness+'"></label>'+
+    '<small>De gekozen stand-bykleur wordt op alle geselecteerde lampen toegepast.</small>';
+  root.querySelectorAll("[data-standby-mode]").forEach(button=>button.addEventListener("click",()=>{
+    state.standbySettings.mode=button.dataset.standbyMode;saveStandbySettings();renderStandbySettings();showStandbyPreview(false);
+  }));
+  $("standbyColorWheel")?.addEventListener("input",event=>{
+    state.standbySettings.color=event.target.value;saveStandbySettings();
+    $("standbyColorPreview").style.setProperty("--standby-swatch",event.target.value);showStandbyPreview(false);
+  });
+  $("standbyKelvin")?.addEventListener("input",event=>{
+    state.standbySettings.kelvin=Number(event.target.value);saveStandbySettings();
+    $("standbyKelvinValue").textContent=event.target.value;
+    const hex=kelvinToHex(event.target.value);$("standbyWarmPreview").style.setProperty("--standby-swatch",hex);
+    $("standbyWarmWheel").value=hex;showStandbyPreview(false);
+  });
+  $("standbyWarmWheel")?.addEventListener("input",event=>{
+    // A user-picked tint is stored as the custom colour; the Kelvin slider remains the standard warm-white control.
+    state.standbySettings.mode="color";state.standbySettings.color=event.target.value;saveStandbySettings();renderStandbySettings();showStandbyPreview(false);
+  });
+  root.querySelectorAll("[data-kelvin]").forEach(button=>button.addEventListener("click",()=>{
+    state.standbySettings.kelvin=Number(button.dataset.kelvin);state.standbySettings.mode="warm";saveStandbySettings();renderStandbySettings();showStandbyPreview(false);
+  }));
+  $("standbyBrightness")?.addEventListener("input",event=>{
+    state.standbySettings.brightness=Number(event.target.value);$("standbyBrightnessValue").textContent=event.target.value;saveStandbySettings();showStandbyPreview(false);
+  });
+}
+async function applyStandbyToIds(pin,ids){
+  if(!ids.length)return;
+  const color=hexToHueXY(getStandbyHex());
+  await postHueCommand(pin,{lightIds:ids,lightColors:ids.map(id=>({id,color})),on:true,brightness:state.standbySettings.brightness});
+}
 function getTargetHueLightIds() {
   const selectedGroups = state.hueGroups.filter(group => state.selectedHueGroupKeys.has(group.kind + ":" + group.id));
   const groupIds = selectedGroups.flatMap(group => group.lightIds || []).filter(id => !state.excludedHueLights.has(id));
@@ -1069,7 +1122,7 @@ async function sendSafetyCarBeacon(returnToStandby=true){
     if(token!==state.hueEffectToken)return false;
     if(returnToStandby&&state.standby){
       const standbyIds=[...new Set([...getTargetHueLightIds(),...ids])];
-      await postHueCommand(pin,{lightIds:standbyIds,lightColors:standbyIds.map((id,index)=>({id,color:hexToHueXY(["#e10600","#00008b","#e10600","#00008b","#e10600"][index%5])})),on:true,brightness:65});
+      await applyStandbyToIds(pin,standbyIds);
       $("playerMode").textContent=state.playing?"SYNCHRONISEERT":"STAND-BY";
     }
     toast("Zwaailichtreeks 2× afgespeeld met "+chosen.length+" lamp(en).");
@@ -1126,11 +1179,7 @@ async function returnHueToStandby() {
       if (!ids.length) return;
       const pin = await getHuePin();
       if (!pin) return;
-      await postHueCommand(pin, {
-        lightIds:ids,
-        lightColors:ids.map((id,index)=>({id,color:hexToHueXY(["#e10600","#00008b","#e10600","#00008b","#e10600"][index%5])})),
-        on:true,brightness:65
-      });
+      await applyStandbyToIds(pin,ids);
       $("playerMode").textContent = state.playing ? "SYNCHRONISEERT" : "STAND-BY";
     } catch (error) {
       toast("Stand-by herstellen lukte niet: " + (error.message || "onbekende fout"));
@@ -1197,11 +1246,7 @@ async function sendHueColors(colors, mode="pulse", returnToStandby=false){
     await sendAll(colors[(pulses-1)%colors.length],65,true);
     if (effectToken !== state.hueEffectToken) return;
     if (returnToStandby && state.standby) {
-      await postHueCommand(pin,{
-        lightIds:ids,
-        lightColors:ids.map((id,index)=>({id,color:hexToHueXY(["#e10600","#00008b","#e10600","#00008b","#e10600"][index%5])})),
-        on:true,brightness:65
-      });
+      await applyStandbyToIds(pin,ids);
       $("playerMode").textContent = state.playing ? "SYNCHRONISEERT" : "STAND-BY";
     }
     toast("Gelijktijdige wedstrijdflitsen uitgevoerd op "+ids.length+" lamp(en); daarna terug naar stand-by.");
@@ -1228,14 +1273,14 @@ function showPreview(type,caption,force=false,physical=false,returnToStandby=sta
   if(physical || state.playing) state.hueEffectPromise = sendHueColors(palette,"pulse",returnToStandby);
 }
 function showStandbyPreview(physical=false){
-  const colors=["#e10600","#00008b","#e10600","#00008b","#e10600"];
-  $("lightPreview").querySelectorAll("span").forEach((el,index)=>{
-    el.style.background=colors[index];
+  const color=getStandbyHex();
+  $("lightPreview").querySelectorAll("span").forEach(el=>{
+    el.style.background=color;
     el.style.animation="none";
   });
-  $("previewName").textContent="STANDBY · RED BULL";
-  $("previewCaption").textContent="Rood/blauwe Red Bull-stand-by, gelijktijdig op alle geselecteerde lampen.";
-  if(physical) state.hueEffectPromise = sendHueColors(["#e10600","#00008b"],"steady");
+  $("previewName").textContent=state.standbySettings.mode==="warm"?"STANDBY · WARM WHITE":"STANDBY · EIGEN KLEUR";
+  $("previewCaption").textContent="Eigen stand-bykleur · "+state.standbySettings.brightness+"% helderheid.";
+  if(physical) state.hueEffectPromise = sendHueColors([color],"steady");
 }
 function updateOffset(value){
   state.offset=Number(value)||0;
