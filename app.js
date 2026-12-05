@@ -30,6 +30,10 @@ const state = {
   winnerTestSelection: "",
   safetyCarLeftLightId: localStorage.getItem("fh_sc_left") || "",
   safetyCarRightLightId: localStorage.getItem("fh_sc_right") || "",
+  beaconSequence: JSON.parse(localStorage.getItem("fh_beacon_sequence") || "null") || {
+    steps: Array.from({length:9}, () => ({lightId:"", color:"#FF9D00", effect:"flash"})),
+    stepMs: 180, gapMs: 70
+  },
   playing: false, anchor: 0, pausedAt: 0, current: 0, fired: new Set(), timer: null, toastTimer: null
 };
 const EVENT_META = {
@@ -927,18 +931,86 @@ function getTargetHueLightIds() {
   const groupIds = selectedGroups.flatMap(group => group.lightIds || []).filter(id => !state.excludedHueLights.has(id));
   return [...new Set(selectedGroups.length ? groupIds : [...state.selectedHueLights])];
 }
+function saveBeaconSequence(){
+  localStorage.setItem("fh_beacon_sequence", JSON.stringify(state.beaconSequence));
+}
+function normalizeBeaconSequence(){
+  const steps = Array.isArray(state.beaconSequence.steps) ? state.beaconSequence.steps.slice(0,9) : [];
+  while(steps.length < 9) steps.push({lightId:"",color:"#FF9D00",effect:"flash"});
+  state.beaconSequence.steps = steps.map(step => ({
+    lightId: step.lightId || "",
+    color: /^#[0-9a-f]{6}$/i.test(step.color || "") ? step.color : "#FF9D00",
+    effect: ["flash","double","pulse","steady"].includes(step.effect) ? step.effect : "flash"
+  }));
+  state.beaconSequence.stepMs = Math.max(80, Math.min(1500, Number(state.beaconSequence.stepMs) || 180));
+  state.beaconSequence.gapMs = Math.max(0, Math.min(1000, Number(state.beaconSequence.gapMs) || 70));
+}
 function renderSafetyCarPicker(){
   const root=$("safetyCarLightPicker");
   if(!root)return;
-  if(!state.hueLights.length){root.innerHTML='<div class="device-empty">Laad eerst je Hue-lampen.</div>';return;}
+  normalizeBeaconSequence();
+  if(!state.hueLights.length){
+    root.innerHTML='<div class="device-empty">Laad eerst je Hue-lampen.</div>';
+    return;
+  }
   const options='<option value="">Kies een lamp…</option>'+state.hueLights.map(light=>'<option value="'+escapeHtml(light.id)+'">'+escapeHtml(light.name)+'</option>').join("");
-  root.innerHTML='<label class="hue-group-device"><span><b>Links (tv-lamp)</b></span><select id="safetyCarLeftSelect">'+options+'</select></label>'+
-    '<label class="hue-group-device"><span><b>Rechts (lamp naast tv)</b></span><select id="safetyCarRightSelect">'+options+'</select></label>'+
-    '<small>Deze twee lampen doen het Safety Car-zwaailicht. Andere geselecteerde lampen blijven op hun eigen stand.</small>';
-  $("safetyCarLeftSelect").value=state.safetyCarLeftLightId;
-  $("safetyCarRightSelect").value=state.safetyCarRightLightId;
-  $("safetyCarLeftSelect").addEventListener("change",e=>{state.safetyCarLeftLightId=e.target.value;localStorage.setItem("fh_sc_left",e.target.value);});
-  $("safetyCarRightSelect").addEventListener("change",e=>{state.safetyCarRightLightId=e.target.value;localStorage.setItem("fh_sc_right",e.target.value);});
+  const steps=state.beaconSequence.steps;
+  root.innerHTML =
+    '<div class="beacon-editor-intro">Stel maximaal 9 verschillende lampen in. De controller speelt de volledige volgorde automatisch twee keer af.</div>'+
+    '<div class="beacon-step-list">'+steps.map((step,index)=>
+      '<div class="beacon-step" data-beacon-step="'+index+'">'+
+        '<div class="beacon-step-head"><b>Stap '+(index+1)+'</b><div class="beacon-order">'+
+          '<button type="button" data-beacon-up="'+index+'" aria-label="Stap omhoog" '+(index===0?'disabled':'')+'>↑</button>'+
+          '<button type="button" data-beacon-down="'+index+'" aria-label="Stap omlaag" '+(index===8?'disabled':'')+'>↓</button></div></div>'+
+        '<select data-beacon-light="'+index+'" aria-label="Lamp voor stap '+(index+1)+'">'+options+'</select>'+
+        '<div class="beacon-step-options"><label>Kleur<input type="color" data-beacon-color="'+index+'" value="'+step.color+'"></label>'+
+        '<label>Effect<select data-beacon-effect="'+index+'">'+
+          '<option value="flash" '+(step.effect==="flash"?'selected':'')+'>Enkele flits</option>'+
+          '<option value="double" '+(step.effect==="double"?'selected':'')+'>Dubbele flits</option>'+
+          '<option value="pulse" '+(step.effect==="pulse"?'selected':'')+'>Pulseren</option>'+
+          '<option value="steady" '+(step.effect==="steady"?'selected':'')+'>Continu aan</option>'+
+        '</select></label></div></div>'
+    ).join("")+'</div>'+
+    '<div class="beacon-timing"><label>Actieve tijd <b><span id="beaconStepMsValue">'+state.beaconSequence.stepMs+'</span> ms</b><input type="range" min="80" max="1500" step="10" id="beaconStepMs" value="'+state.beaconSequence.stepMs+'"></label>'+
+    '<label>Pauze tussen lampen <b><span id="beaconGapMsValue">'+state.beaconSequence.gapMs+'</span> ms</b><input type="range" min="0" max="1000" step="10" id="beaconGapMs" value="'+state.beaconSequence.gapMs+'"></label></div>'+
+    '<small>De gekozen lampen gaan stap voor stap aan. Na stap 9 begint ronde 2 weer bij stap 1.</small>';
+  steps.forEach((step,index)=>{
+    const select=root.querySelector('[data-beacon-light="'+index+'"]');
+    if(select)select.value=step.lightId;
+  });
+  root.querySelectorAll("[data-beacon-light]").forEach(el=>el.addEventListener("change",()=>{
+    const index=Number(el.dataset.beaconLight);
+    state.beaconSequence.steps[index].lightId=el.value;
+    saveBeaconSequence();
+  }));
+  root.querySelectorAll("[data-beacon-color]").forEach(el=>el.addEventListener("input",()=>{
+    state.beaconSequence.steps[Number(el.dataset.beaconColor)].color=el.value;
+    saveBeaconSequence();
+  }));
+  root.querySelectorAll("[data-beacon-effect]").forEach(el=>el.addEventListener("change",()=>{
+    state.beaconSequence.steps[Number(el.dataset.beaconEffect)].effect=el.value;
+    saveBeaconSequence();
+  }));
+  root.querySelectorAll("[data-beacon-up],[data-beacon-down]").forEach(button=>button.addEventListener("click",()=>{
+    const from=Number(button.dataset.beaconUp ?? button.dataset.beaconDown);
+    const to=button.hasAttribute("data-beacon-up")?from-1:from+1;
+    if(to<0||to>8)return;
+    const steps=state.beaconSequence.steps;
+    [steps[from],steps[to]]=[steps[to],steps[from]];
+    saveBeaconSequence();
+    renderSafetyCarPicker();
+  }));
+  const stepRange=$("beaconStepMs"), gapRange=$("beaconGapMs");
+  stepRange?.addEventListener("input",()=>{
+    state.beaconSequence.stepMs=Number(stepRange.value);
+    $("beaconStepMsValue").textContent=stepRange.value;
+    saveBeaconSequence();
+  });
+  gapRange?.addEventListener("input",()=>{
+    state.beaconSequence.gapMs=Number(gapRange.value);
+    $("beaconGapMsValue").textContent=gapRange.value;
+    saveBeaconSequence();
+  });
 }
 function previewSafetyCarEffect(){
   const bars=$("lightPreview").querySelectorAll("span");
@@ -952,36 +1024,57 @@ function previewSafetyCarEffect(){
     el.style.animationDelay=(index*110)+"ms";
   });
   $("previewName").textContent="SAFETY CAR · ZWAAILICHT";
-  $("previewCaption").textContent="Links twee snelle flitsen, daarna rechts twee snelle flitsen · fysieke Hue-test wordt gestart.";
+  $("previewCaption").textContent="Jouw eigen volgorde van maximaal 9 lampen · twee volledige rondes."
   state.hueEffectPromise=sendSafetyCarBeacon(true);
 }
 async function sendSafetyCarBeacon(returnToStandby=true){
-  const left=state.safetyCarLeftLightId,right=state.safetyCarRightLightId;
-  if(!left||!right||left===right){toast("Kies bij Hue-instellingen twee verschillende lampen voor het Safety Car-zwaailicht.");return false;}
+  normalizeBeaconSequence();
+  const sequence=state.beaconSequence.steps;
+  const chosen=sequence.map((step,index)=>({...step,index})).filter(step=>step.lightId);
+  const ids=chosen.map(step=>step.lightId);
+  if(!chosen.length){toast("Kies eerst lampen in de 9-stappen-editor.");return false;}
+  if(new Set(ids).size!==ids.length){toast("Elke stap moet een andere lamp hebben. Kies dubbele lampen maar één keer.");return false;}
   const token=++state.hueEffectToken,pin=await getHuePin();
   if(!pin)return false;
   try{
-    await captureHueOriginalStates([left,right],pin);
-    const flash=async id=>{
+    await captureHueOriginalStates(ids,pin);
+    const flashOnce=async step=>{
       if(token!==state.hueEffectToken)return false;
-      await postHueCommand(pin,{lightIds:[id],color:hexToHueXY("#FF9D00"),on:true,brightness:100});
-      await wait(35);
+      await postHueCommand(pin,{lightIds:[step.lightId],color:hexToHueXY(step.color),on:true,brightness:100});
+      await wait(state.beaconSequence.stepMs);
       if(token!==state.hueEffectToken)return false;
-      await postHueCommand(pin,{lightIds:[id],on:false});
-      await wait(20);
+      await postHueCommand(pin,{lightIds:[step.lightId],on:false});
       return token===state.hueEffectToken;
     };
-    for(let cycle=0;cycle<2;cycle++){
-      for(const id of [left,left,right,right])if(!await flash(id))return false;
+    for(let round=0;round<2;round++){
+      for(const step of chosen){
+        if(token!==state.hueEffectToken)return false;
+        if(step.effect==="steady"){
+          await postHueCommand(pin,{lightIds:[step.lightId],color:hexToHueXY(step.color),on:true,brightness:100});
+          await wait(state.beaconSequence.stepMs);
+          await postHueCommand(pin,{lightIds:[step.lightId],on:false});
+        }else if(step.effect==="double"){
+          if(!await flashOnce(step))return false;
+          await wait(Math.max(40,Math.round(state.beaconSequence.stepMs/3)));
+          if(!await flashOnce(step))return false;
+        }else if(step.effect==="pulse"){
+          for(let pulse=0;pulse<3;pulse++){
+            if(!await flashOnce(step))return false;
+            if(pulse<2)await wait(Math.max(35,Math.round(state.beaconSequence.stepMs/4)));
+          }
+        }else if(!await flashOnce(step))return false;
+        if(state.beaconSequence.gapMs)await wait(state.beaconSequence.gapMs);
+      }
     }
+    if(token!==state.hueEffectToken)return false;
     if(returnToStandby&&state.standby){
-      const ids=[...new Set([...getTargetHueLightIds(),left,right])];
-      if(ids.length)await postHueCommand(pin,{lightIds:ids,lightColors:ids.map((id,index)=>({id,color:hexToHueXY(["#e10600","#00008b","#e10600","#00008b","#e10600"][index%5])})),on:true,brightness:65});
+      const standbyIds=[...new Set([...getTargetHueLightIds(),...ids])];
+      await postHueCommand(pin,{lightIds:standbyIds,lightColors:standbyIds.map((id,index)=>({id,color:hexToHueXY(["#e10600","#00008b","#e10600","#00008b","#e10600"][index%5])})),on:true,brightness:65});
       $("playerMode").textContent=state.playing?"SYNCHRONISEERT":"STAND-BY";
     }
-    toast("Safety Car-zwaailicht afgespeeld · terug naar stand-by.");
+    toast("Zwaailichtreeks 2× afgespeeld met "+chosen.length+" lamp(en).");
     return true;
-  }catch(error){toast(error.message||"Safety Car-zwaailicht mislukt.");return false;}
+  }catch(error){toast(error.message||"Zwaailichtreeks mislukt.");return false;}
 }
 function renderHueGroupLights(group, container) {
   const members = (group.lightIds || []).map(id => state.hueLights.find(light => light.id === id)).filter(Boolean);
