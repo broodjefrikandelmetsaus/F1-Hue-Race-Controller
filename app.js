@@ -869,8 +869,7 @@ function renderEffectSettings(){
   const order=[...state.effectOrder.filter(key=>byKey.has(key)),...items.map(item=>item[0]).filter(key=>!state.effectOrder.includes(key))];state.effectOrder=order;
   root.innerHTML=order.map(key=>{
     const [unused,label,desc]=byKey.get(key);const setting=state.effects[key]||{enabled:true,colors:["#31dc86"],lightOrder:[]};
-    if(!Array.isArray(setting.lightOrder))setting.lightOrder=[];
-    const selected=setting.lightOrder.length?setting.lightOrder:getTargetHueLightIds();
+    const selected=Array.isArray(setting.lightOrder)?setting.lightOrder:getTargetHueLightIds();
     const available=state.hueLights||[];const chosen=selected.filter(id=>available.some(light=>light.id===id));
     const lampRows=available.map(light=>{const checked=chosen.includes(light.id);const position=chosen.indexOf(light.id);
       return '<div class="effect-lamp-row"><label><input type="checkbox" data-effect-light="'+key+'" data-light-id="'+escapeHtml(light.id)+'" '+(checked?"checked":"")+'><span class="device-bulb">●</span><span>'+escapeHtml(light.name)+'</span></label><div class="effect-order"><button type="button" data-lamp-up="'+key+'" data-light-id="'+escapeHtml(light.id)+'" '+(!checked||position<=0?"disabled":"")+'>↑</button><button type="button" data-lamp-down="'+key+'" data-light-id="'+escapeHtml(light.id)+'" '+(!checked||position<0||position===chosen.length-1?"disabled":"")+'>↓</button></div></div>';
@@ -880,7 +879,7 @@ function renderEffectSettings(){
   }).join("");
   root.querySelectorAll("[data-effect-enabled]").forEach(input=>input.addEventListener("change",()=>{const key=input.dataset.effectEnabled;state.effects[key].enabled=input.checked;saveEffects();const status=input.closest(".effect-accordion")?.querySelector(".effect-summary-state");if(status)status.textContent=input.checked?"Aan":"Uit";}));
   root.querySelectorAll("[data-effect-color]").forEach(input=>input.addEventListener("input",()=>{const key=input.dataset.effectColor,index=Number(input.dataset.colorIndex);state.effects[key].colors[index]=input.value;saveEffects();}));
-  root.querySelectorAll("[data-effect-light]").forEach(input=>input.addEventListener("change",()=>{const key=input.dataset.effectLight,id=input.dataset.lightId,setting=state.effects[key];if(!Array.isArray(setting.lightOrder))setting.lightOrder=[];if(input.checked){if(!setting.lightOrder.length)setting.lightOrder=getTargetHueLightIds();if(!setting.lightOrder.includes(id))setting.lightOrder.push(id);}else setting.lightOrder=setting.lightOrder.filter(item=>item!==id);saveEffects();renderEffectSettings();const card=root.querySelector('[data-effect-card="'+key+'"]');if(card)card.open=true;}));
+  root.querySelectorAll("[data-effect-light]").forEach(input=>input.addEventListener("change",()=>{const key=input.dataset.effectLight,id=input.dataset.lightId,setting=state.effects[key];if(!Array.isArray(setting.lightOrder))setting.lightOrder=getTargetHueLightIds();if(input.checked){if(!setting.lightOrder.includes(id))setting.lightOrder.push(id);}else setting.lightOrder=setting.lightOrder.filter(item=>item!==id);saveEffects();renderEffectSettings();const card=root.querySelector('[data-effect-card="'+key+'"]');if(card)card.open=true;}));
   root.querySelectorAll("[data-lamp-up],[data-lamp-down]").forEach(button=>button.addEventListener("click",()=>{const key=button.dataset.lampUp||button.dataset.lampDown,id=button.dataset.lightId,setting=state.effects[key];if(!Array.isArray(setting.lightOrder))setting.lightOrder=getTargetHueLightIds();if(!setting.lightOrder.length)setting.lightOrder=getTargetHueLightIds();const from=setting.lightOrder.indexOf(id),to=button.hasAttribute("data-lamp-up")?from-1:from+1;if(from<0||to<0||to>=setting.lightOrder.length)return;[setting.lightOrder[from],setting.lightOrder[to]]=[setting.lightOrder[to],setting.lightOrder[from]];saveEffects();renderEffectSettings();const card=root.querySelector('[data-effect-card="'+key+'"]');if(card)card.open=true;}));
   root.querySelectorAll("[data-preview]").forEach(button=>button.addEventListener("click",()=>showPreview(button.dataset.preview,"Handmatige effecttest",true,true)));
 }
@@ -1209,9 +1208,10 @@ async function restoreHueOriginalStates() {
 async function sendHueColors(colors, mode="pulse", returnToStandby=false, effectType=null){
   if (state.hueRestoring) return;
   const effectToken = ++state.hueEffectToken;
-  const configuredOrder=effectType&&Array.isArray(state.effects[effectType]?.lightOrder)?state.effects[effectType].lightOrder:[];
+  const hasCustomOrder=effectType&&Array.isArray(state.effects[effectType]?.lightOrder);
+  const configuredOrder=hasCustomOrder?state.effects[effectType].lightOrder:[];
   const validIds=new Set(state.hueLights.map(light=>light.id));
-  const ids=configuredOrder.length?configuredOrder.filter(id=>validIds.has(id)):getTargetHueLightIds();
+  const ids=hasCustomOrder?configuredOrder.filter(id=>validIds.has(id)):getTargetHueLightIds();
   if(!ids.length){toast("Kies eerst lampen voor dit effect of selecteer Hue-kamers/lampen.");return;}
   const pin = await getHuePin();
   if(!pin)return;
