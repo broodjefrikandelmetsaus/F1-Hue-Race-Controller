@@ -105,3 +105,21 @@ body.light .winner-test-controls select{background:#fff;color:#18253a;border-col
 .safety-car-preview-button{margin-top:12px;border-color:rgba(255,157,0,.45);color:#ffc078;background:rgba(255,157,0,.09)}
 .safety-car-preview-button:hover{border-color:#ff9d00;background:rgba(255,157,0,.16)}
 @keyframes safetyCarPreview{0%,24%,100%{opacity:.18;filter:brightness(.6)}8%,16%{opacity:1;filter:brightness(2.1);box-shadow:0 0 18px #ff9d00}}
+
+/* Custom 9-lamp Safety Car sequence editor */
+.beacon-editor-intro{font-size:10px;line-height:1.5;color:var(--muted);margin:8px 0 10px}
+.beacon-step-list{display:grid;gap:8px}
+.beacon-step{padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);display:grid;gap:8px}
+.beacon-step-head{display:flex;align-items:center;justify-content:space-between;font-size:11px}
+.beacon-order{display:flex;gap:5px}
+.beacon-order button{width:28px;height:26px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--text);cursor:pointer}
+.beacon-order button:disabled{opacity:.3;cursor:not-allowed}
+.beacon-step select{width:100%;min-width:0;padding:9px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text);font-size:10px}
+.beacon-step-options{display:grid;grid-template-columns:78px minmax(0,1fr);gap:8px}
+.beacon-step-options label,.beacon-timing label{display:grid;gap:5px;color:var(--muted);font-size:9px}
+.beacon-step-options input[type=color]{width:100%;height:34px;padding:2px;border:1px solid var(--line);border-radius:7px;background:var(--panel)}
+.beacon-timing{display:grid;gap:12px;margin:12px 0}
+.beacon-timing label{font-size:10px}
+.beacon-timing label b{color:var(--cyan)}
+.beacon-timing input{width:100%;margin:0}
+.safety-car-picker>small{display:block;color:var(--muted);font-size:9px;line-height:1.5;margin-top:9px}
