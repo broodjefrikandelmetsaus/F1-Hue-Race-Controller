@@ -1226,8 +1226,8 @@ async function sendHueColors(colors, mode="pulse", returnToStandby=false){
     };
     if(mode==="steady"){
       const lightColors = ids.map((id,index)=>({id, color:hexToHueXY(colors[index%colors.length])}));
-      await postHueCommand(pin,{lightIds:ids, lightColors, on:true, brightness:82});
-      toast("Rood/blauwe stand-by gelijktijdig toegepast op "+ids.length+" lamp(en).");
+      await postHueCommand(pin,{lightIds:ids, lightColors, on:true, brightness:state.standbySettings.brightness});
+      toast("Eigen stand-bykleur toegepast op "+ids.length+" lamp(en).");
       return;
     }
     const pulses=colors.length>1?6:3;
