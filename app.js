@@ -27,6 +27,7 @@ const state = {
     CHEQUERED:{enabled:true,colors:["#eaf0f8","#192338"]},
     BLUE:{enabled:true,colors:["#4d87ff"]}
   },
+  effectOrder: JSON.parse(localStorage.getItem("fh_effect_order") || "null") || ["GREEN","YELLOW","RED","GREEN_YELLOW","CHEQUERED","BLUE"],
   winnerEffectMode: localStorage.getItem("fh_winner_effect_mode") || "team",
   winnerTestSelection: "",
   safetyCarLeftLightId: localStorage.getItem("fh_sc_left") || "",
@@ -861,6 +862,8 @@ function showWinnerPreview(event){
   state.hueEffectPromise=playWinnerCelebrations(winners);
 }
 function renderEffectSettings(){
+  const root=$("effectList");
+  if(!root)return;
   const items=[
     ["GREEN","Groene vlag","3× groen knipperen"],
     ["YELLOW","Gele vlag","3× geel knipperen"],
@@ -869,25 +872,40 @@ function renderEffectSettings(){
     ["CHEQUERED","Finishvlag","Geblokt zwart / wit"],
     ["BLUE","Blauwe vlag","Blauw pulse-effect"]
   ];
-  $("effectList").innerHTML=items.map(([key,label,desc])=>{
+  const byKey=new Map(items.map(item=>[item[0],item]));
+  const order=[...state.effectOrder.filter(key=>byKey.has(key)),...items.map(item=>item[0]).filter(key=>!state.effectOrder.includes(key))];
+  state.effectOrder=order;
+  root.innerHTML=order.map((key,index)=>{
+    const [unused,label,desc]=byKey.get(key);
     const setting=state.effects[key]||{enabled:true,colors:["#31dc86"]};
     const colors=setting.colors||["#31dc86"];
-    const colorInputs=colors.map((color,index)=>'<input type="color" aria-label="'+label+' kleur '+(index+1)+'" data-effect-color="'+key+'" data-color-index="'+index+'" value="'+color+'">').join("");
-    return '<div class="effect-row"><span class="effect-swatch '+key.toLowerCase()+'"></span><div class="effect-main"><b>'+label+'</b><small>'+desc+'</small><div class="effect-colors">'+colorInputs+'</div></div><label class="mini-switch"><input type="checkbox" data-effect-enabled="'+key+'" '+(setting.enabled?"checked":"")+'><span></span></label><button data-preview="'+key+'" class="preview-button" aria-label="Preview '+label+'">▶</button></div>';
+    const colorInputs=colors.map((color,colorIndex)=>'<label>Kleur '+(colorIndex+1)+'<input type="color" aria-label="'+label+' kleur '+(colorIndex+1)+'" data-effect-color="'+key+'" data-color-index="'+colorIndex+'" value="'+color+'"></label>').join("");
+    return '<details class="effect-accordion" data-effect-card="'+key+'"><summary><span class="effect-swatch '+key.toLowerCase()+'"></span><span class="effect-summary-copy"><b>'+label+'</b><small>'+desc+'</small></span><span class="effect-summary-state">'+(setting.enabled?"Aan":"Uit")+'</span><span class="effect-chevron">＋</span></summary>'+
+      '<div class="effect-detail"><div class="effect-detail-top"><label class="mini-switch"><input type="checkbox" data-effect-enabled="'+key+'" '+(setting.enabled?"checked":"")+'><span></span></label><span>Effect inschakelen</span><div class="effect-order"><button type="button" data-effect-up="'+index+'" aria-label="Effect omhoog" '+(index===0?'disabled':'')+'>↑</button><button type="button" data-effect-down="'+index+'" aria-label="Effect omlaag" '+(index===order.length-1?'disabled':'')+'>↓</button></div></div>'+
+      '<div class="effect-colors">'+colorInputs+'</div><button data-preview="'+key+'" class="button button-secondary effect-test-button" type="button">▶ Test dit effect</button></div></details>';
   }).join("");
-  $("effectList").querySelectorAll("[data-effect-enabled]").forEach(input=>input.addEventListener("change",()=>{
+  root.querySelectorAll("[data-effect-enabled]").forEach(input=>input.addEventListener("change",()=>{
     const key=input.dataset.effectEnabled;
-    state.effects[key].enabled=input.checked;
-    saveEffects();
+    state.effects[key].enabled=input.checked;saveEffects();
+    const card=input.closest(".effect-accordion");const status=card?.querySelector(".effect-summary-state");if(status)status.textContent=input.checked?"Aan":"Uit";
   }));
-  $("effectList").querySelectorAll("[data-effect-color]").forEach(input=>input.addEventListener("input",()=>{
+  root.querySelectorAll("[data-effect-color]").forEach(input=>input.addEventListener("input",()=>{
     const key=input.dataset.effectColor,index=Number(input.dataset.colorIndex);
-    state.effects[key].colors[index]=input.value;
-    saveEffects();
+    state.effects[key].colors[index]=input.value;saveEffects();
   }));
-  $("effectList").querySelectorAll("[data-preview]").forEach(button=>button.addEventListener("click",()=>showPreview(button.dataset.preview,"Handmatige effecttest",true,true)));
+  root.querySelectorAll("[data-preview]").forEach(button=>button.addEventListener("click",()=>showPreview(button.dataset.preview,"Handmatige effecttest",true,true)));
+  root.querySelectorAll("[data-effect-up],[data-effect-down]").forEach(button=>button.addEventListener("click",()=>{
+    const from=Number(button.dataset.effectUp ?? button.dataset.effectDown);
+    const to=button.hasAttribute("data-effect-up")?from-1:from+1;
+    if(to<0||to>=state.effectOrder.length)return;
+    [state.effectOrder[from],state.effectOrder[to]]=[state.effectOrder[to],state.effectOrder[from]];
+    localStorage.setItem("fh_effect_order",JSON.stringify(state.effectOrder));
+    renderEffectSettings();
+    const moved=root.querySelector('[data-effect-card="'+state.effectOrder[to]+'"]');if(moved)moved.open=true;
+  }));
 }
-function saveEffects(){localStorage.setItem("fh_effects",JSON.stringify(state.effects));}
+
+function saveEffects(){localStorage.setItem("fh_effects",JSON.stringify(state.effects));localStorage.setItem("fh_effect_order",JSON.stringify(state.effectOrder));}
 function hexToHueXY(hex){
   const raw=hex.replace("#","");let rgb=[0,2,4].map(i=>parseInt(raw.slice(i,i+2),16)/255);
   rgb=rgb.map(v=>v<=0.04045?v/12.92:Math.pow((v+0.055)/1.055,2.4));
@@ -1312,6 +1330,8 @@ $("testWinnerEffectButton")?.addEventListener("click",testWinnerEffect);
 renderWinnerControls();
 renderWinnerTestOptions();
 renderEffectSettings();
+renderStandbySettings();
+$("standbyCustomizer")?.addEventListener("toggle",()=>{if($("standbyCustomizer").open)renderStandbySettings();});
 if(!restoreLastPreview()&&state.standby)showStandbyPreview();
 loadHueConnectionStatus();
 $("hueConnectButton")?.addEventListener("click", () => {
