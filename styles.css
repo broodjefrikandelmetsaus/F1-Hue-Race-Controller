@@ -197,3 +197,10 @@ body.light .standby-wheel-panel label,body.light .standby-brightness{color:#5263
 .effect-lamp-row>label input{accent-color:var(--orange)}
 .effect-lamp-row>label span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .effect-lamp-row .effect-order{margin-left:auto;flex-shrink:0}
+
+
+.effect-simultaneous-option{display:flex;align-items:flex-start;gap:9px;padding:10px;border:1px solid var(--line);border-radius:9px;background:var(--panel2);cursor:pointer}
+.effect-simultaneous-option>input{accent-color:var(--orange);margin-top:2px;flex-shrink:0}
+.effect-simultaneous-option>span{display:grid;gap:3px}
+.effect-simultaneous-option b{font-size:10px;color:var(--text)}
+.effect-simultaneous-option small{font-size:9px;line-height:1.4;color:var(--muted)}
